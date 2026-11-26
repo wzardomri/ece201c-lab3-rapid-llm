@@ -1,4 +1,65 @@
-# RAPID-LLM (course branch)
+# ECE 201C Lab 3 · Attention/FFN disaggregation
+
+Omri Steinberg-Tatman and Alex Zhang
+
+We use RAPID-LLM to estimate the cost of placing attention and feed-forward (FFN) on
+separate GPUs during decode. We run the two prescribed A100/Qwen3 cases, then compare
+three eight-GPU layouts and vary the link speed and output length.
+
+## Results
+
+| Experiment | Result |
+| --- | --- |
+| Fixed batch of 32 | The split takes 153.14 and 153.25 ms per token in serial for 128 and 256 output tokens. The ideal overlap bound is 142.91 ms per token in both cases. |
+| Eight-GPU sweep | Unified serving leads all 16 cases. At a 32K prompt and 128 outputs, the three-way split raises decode capacity from 262 to 390 tokens/s versus P/D, while prefill caps both at 40 tokens/s end to end. |
+| Bandwidth and output length | Serial P/A/F breaks even near 7.42 GB/s for a 1K prompt with 512 outputs. For a 32K prompt with 2,048 outputs on the fast link, it reaches 1.90× unified throughput. |
+
+![Simulated end-to-end throughput relative to unified serving by output length, at a 32K prompt and 400 GB/s link](docs/throughput-by-output.png)
+
+The eight-GPU results are simulation estimates. The figure comes from
+[`results/output_length_ablation.csv`](results/output_length_ablation.csv) and is
+regenerated as `presentation/length.png`.
+
+## Reproduce the presentation
+
+Clone the repository and run with Python 3.12:
+
+```sh
+git clone https://github.com/wzardomri/ece201c-lab3-rapid-llm.git
+cd ece201c-lab3-rapid-llm
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python reproduce.py
+```
+
+The simulator runs on CPU. Its A100 and Qwen3 configurations are included, along with
+the numerical inputs for the published benchmark checks. The run uses the course
+analytical backend and requires no model weights, datasets, or GPU. Allow several
+minutes for the full run. Use
+`python reproduce.py --output /path/to/results` to choose another output directory.
+
+The default output directory is `output/lab3/`. Raw results are saved there, and
+the tables, plots and numeric slide claims are in `presentation/`. Each table is
+exported as CSV and Markdown. The plots are exported as PNG and SVG.
+
+| Slide | Regenerated data |
+| --- | --- |
+| 3 · Worker placement | `presentation/slide03_placement.csv` |
+| 4 · Timing and memory | `presentation/slide_claims.json` gives the memory-fit example. See `model_checks.json` and `course_sweep.csv` for its inputs. |
+| 5 · Prompt and decode transfers | `presentation/slide05_transfers.csv` and `presentation/slide_claims.json` |
+| 6 · Published timing checks | `presentation/slide06_link_validation.csv`, `koyeb_validation.csv` and `published_validation.json` |
+| 7 · Fixed-batch evaluation | `presentation/slide07_course_baseline.csv` and `course_baseline.csv` |
+| 8 · Eight-GPU comparison | `presentation/slide08_system_sweep.csv`, `course_sweep.csv` and `matched_batch.csv` |
+| 9 · Bandwidth crossover | `presentation/fabric.png`, `fabric_crossover.csv`, `fabric_ablation.csv`, `model_checks.json` |
+| 10 · Output length | `presentation/length.png` and `output_length_ablation.csv` |
+
+The checked-in `results/` directory contains the raw results used in the report.
+See [the project notes](PROJECT1.md) for timing and memory assumptions, the prescribed
+configurations, and the source for each benchmark. The course starter documentation
+follows below.
+
+## RAPID-LLM (course branch)
 
 RAPID-LLM estimates how long a large language model takes to run on given hardware, and how much
 GPU memory it needs. It does not run the model. It turns the model shape (layers, hidden size,

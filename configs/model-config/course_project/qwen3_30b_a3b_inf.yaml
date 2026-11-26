@@ -7,7 +7,7 @@ model_param:
   run_type: "inference"               # inference or training
   model_type: "llama"                 # gpt (GELU MLP), llama (SwiGLU), deepseek_v3 or glm4_moe
   tied_embeddings: false              # input embedding shared with the output head (memory only)
-  global_batch_size: 8                # sequences served together (B)
+  global_batch_size: 32               # prescribed Project 1 batch
   gradient_accumulation_steps: 1      # training only; leave at 1
   seq_len: 2304                       # prefill + decode tokens
   decode_len: 256                     # decode tokens (output length)
@@ -29,3 +29,9 @@ model_param:
     n_shared_experts: 0               # always-on shared experts
     moe_layer_freq: 1                 # every Nth layer is an MoE layer
     first_k_dense_replace: 0          # the first k layers are dense
+
+project_param:
+  prompt_tokens: 2048
+  output_lengths: [128, 256]
+  bandwidth_gb_s: 100
+  message_latency_us: 5
