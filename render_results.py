@@ -159,22 +159,26 @@ def render_figures(course, cross, longer, checks, folder):
     x = list(range(len(outs)))
     fig, ax = chart(3.86, right=.985, left=.085)
     ax.set_ylim(0, 2.4)
-    ax.set_xlim(-.14, 4.55)
+    ax.set_xlim(-.14, 4.85)
     ax.yaxis.set_major_locator(MultipleLocator(.5))
     ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:g}×"))
     ax.set_xticks(x, [f"{o:,}" for o in outs])
     ax.axhline(1, color=NAVY, linewidth=1.65, linestyle="--")
-    ax.text(3.09, .84, "Unified", color=NAVY, va="center", fontsize=14)
+    ax.annotate("Unified 1.00×", xy=(3.0, 1), xytext=(3.20, .78),
+                color=NAVY, va="center", fontsize=14,
+                arrowprops={"arrowstyle": "-", "color": NAVY, "lw": .8})
     data = [["prompt", "output", "layout", "mode", "tokens_s", "relative_to_unified"]]
-    for layout, mode, label, color, marker in [
-        ("P/D", "serial", "P/D", BLUE, "s"),
-        ("P/A/F", "two_microbatches", "P/A/F two microbatches", ORANGE, "^"),
-        ("P/A/F", "serial", "P/A/F serial", TEAL, "o"),
+    for layout, mode, label, color, marker, label_offset in [
+        ("P/D", "serial", "P/D", BLUE, "s", -.035),
+        ("P/A/F", "two_microbatches", "P/A/F two microbatches", ORANGE, "^", .15),
+        ("P/A/F", "serial", "P/A/F serial", TEAL, "o", 0),
     ]:
         rel = [rate(longer, 32768, o, layout, mode) / rate(longer, 32768, o, "Unified") for o in outs]
         ax.plot(x, rel, color=color, marker=marker, markersize=6.5, linewidth=2.2)
-        ax.text(3.09, rel[-1] - (.065 if layout == "P/D" else 0), label,
-                color=color, va="center", fontsize=14, weight="semibold")
+        ax.annotate(f"{label} {rel[-1]:.2f}×", xy=(x[-1], rel[-1]),
+                    xytext=(3.20, rel[-1] + label_offset), color=color,
+                    va="center", fontsize=13, weight="bold",
+                    arrowprops={"arrowstyle": "-", "color": color, "lw": .8})
         for o, v in zip(outs, rel):
             data.append([32768, o, layout, mode, rate(longer, 32768, o, layout, mode), v])
     save_chart(fig, folder, "length")

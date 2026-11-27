@@ -6,17 +6,23 @@ We use RAPID-LLM to estimate the cost of placing attention and feed-forward (FFN
 separate GPUs during decode. We run the two prescribed A100/Qwen3 cases, then compare
 three eight-GPU layouts and vary the link speed and output length.
 
+The report uses this fork’s [`course` branch](https://github.com/wzardomri/ece201c-lab3-rapid-llm/tree/course),
+based on the instructor’s [course commit `ce9bfe7`](https://github.com/gkarfakis19/Rapid-LLM/tree/ce9bfe7dacbc9cfda8a8338afc9d994b16d40c9c).
+The prescribed cases use 2,048 prompt tokens and batch 32, with 128 or 256 output
+tokens, a 100 GB/s link, and 5 µs startup.
+
 ## Results
 
 | Experiment | Result |
 | --- | --- |
 | Fixed batch of 32 | The split takes 153.14 and 153.25 ms per token in serial for 128 and 256 output tokens. The ideal overlap bound is 142.91 ms per token in both cases. |
 | Eight-GPU sweep | Unified serving leads all 16 cases. At a 32K prompt and 128 outputs, the three-way split raises decode capacity from 262 to 390 tokens/s versus P/D, while prefill caps both at 40 tokens/s end to end. |
-| Bandwidth and output length | Serial P/A/F breaks even near 7.42 GB/s for a 1K prompt with 512 outputs. For a 32K prompt with 2,048 outputs on the fast link, it reaches 1.90× unified throughput. |
+| Bandwidth and output length | Serial P/A/F breaks even near 7.42 GB/s for a 1K prompt with 512 outputs and 20 µs startup. At a 32K prompt and 2,048 outputs with a 400 GB/s link and 1 µs startup, it reaches 1.90× unified throughput. |
 
 ![Simulated end-to-end throughput relative to unified serving by output length, at a 32K prompt and 400 GB/s link](docs/throughput-by-output.png)
 
-The eight-GPU results are simulation estimates. The figure comes from
+The horizontal axis shows generated tokens per request. The eight-GPU results are
+simulation estimates. The figure comes from
 [`results/output_length_ablation.csv`](results/output_length_ablation.csv) and is
 regenerated as `presentation/length.png`.
 
@@ -25,7 +31,7 @@ regenerated as `presentation/length.png`.
 Clone the repository and run with Python 3.12:
 
 ```sh
-git clone https://github.com/wzardomri/ece201c-lab3-rapid-llm.git
+git clone --branch course --single-branch https://github.com/wzardomri/ece201c-lab3-rapid-llm.git
 cd ece201c-lab3-rapid-llm
 python3.12 -m venv .venv
 source .venv/bin/activate
@@ -35,13 +41,19 @@ python reproduce.py
 
 The simulator runs on CPU. Its A100 and Qwen3 configurations are included, along with
 the numerical inputs for the published benchmark checks. The run uses the course
-analytical backend and requires no model weights, datasets, or GPU. Allow several
-minutes for the full run. Use
+analytical backend and requires no model weights, datasets, or GPU. Full runs on
+one laptop took about 7–15 minutes after setup. The script prints each stage as it
+starts. Use
 `python reproduce.py --output /path/to/results` to choose another output directory.
 
-The default output directory is `output/lab3/`. Raw results are saved there, and
-the tables, plots and numeric slide claims are in `presentation/`. Each table is
+If you already cloned this fork, switch to `course` and run `git pull --ff-only`
+to pick up the latest revision.
+
+The default output directory, `output/lab3/`, contains the raw results. The
+tables, plots and numeric slide claims are in `output/lab3/presentation/`. Each table is
 exported as CSV and Markdown. The plots are exported as PNG and SVG.
+`slide_claims.json` gathers the reported numbers and `render_manifest.json` records
+the hashes of the inputs and generated presentation files.
 
 | Slide | Regenerated data |
 | --- | --- |
@@ -58,6 +70,9 @@ The checked-in `results/` directory contains the raw results used in the report.
 See [the project notes](PROJECT1.md) for timing and memory assumptions, the prescribed
 configurations, and the source for each benchmark. The course starter documentation
 follows below.
+
+<details>
+<summary>Upstream RAPID-LLM reference</summary>
 
 ## RAPID-LLM (course branch)
 
@@ -169,3 +184,5 @@ on) go in a `project_param:` block in the model YAML; see H1 in [COURSE_README.m
 Peak memory: `calc_time` calls `MemoryEstimator.build_memory_data` (memory_estimation.py) for
 weights, KV cache and activations, then `simulate_peak`, which replays the layer graph
 (simulate_train_graph.py). Going over the GPU's memory prints a warning; it does not stop the run.
+
+</details>
