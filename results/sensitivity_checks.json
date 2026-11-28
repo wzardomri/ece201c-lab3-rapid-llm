@@ -1,0 +1,80 @@
+{
+  "study_origin": "https://github.com/alexjzhang/Rapid-LLM/tree/ae9809efea19c366fe1c7cf1f0fff085ca0168b7",
+  "hypothesis": "Two grouped GEMM launches per FFN layer, with the remaining RAPID costs retained.",
+  "limitations": "Analytical launch-only deduction. Grouped GEMM efficiency, routing padding, memory traffic, workspace, scheduling and contention are not remeasured.",
+  "launch_checks": {
+    "ffn_kernel_launches_per_layer": 264.0,
+    "launch_delay_us": 9.0,
+    "removed_launches_per_layer": 254,
+    "removed_ms_per_layer": 2.2860000000000005,
+    "prefill_launches_by_experts": {
+      "128": 13062.000000000013,
+      "64": 6917.999999999996
+    }
+  },
+  "gpu_launch_delays_us": {
+    "A100": 9.0,
+    "H100": 9.0
+  },
+  "batch_transitions": {
+    "A100 per-expert": {
+      "max_batch": 365,
+      "adjacent_transition": null,
+      "scope": "Sampled batch sweep with bisection of its first bracketed transition."
+    },
+    "A100 grouped": {
+      "max_batch": 365,
+      "adjacent_transition": {
+        "lower_batch": 178,
+        "lower_limit": "FFN",
+        "upper_batch": 179,
+        "upper_limit": "attention"
+      },
+      "scope": "Sampled batch sweep with bisection of its first bracketed transition."
+    },
+    "H100 per-expert": {
+      "max_batch": 365,
+      "adjacent_transition": null,
+      "scope": "Sampled batch sweep with bisection of its first bracketed transition."
+    },
+    "H100 grouped": {
+      "max_batch": 365,
+      "adjacent_transition": {
+        "lower_batch": 159,
+        "lower_limit": "FFN",
+        "upper_batch": 160,
+        "upper_limit": "attention"
+      },
+      "scope": "Sampled batch sweep with bisection of its first bracketed transition."
+    }
+  },
+  "unified_wins_of_16": {
+    "per-expert": 16,
+    "grouped": 16
+  },
+  "grouped_fabric_crossover": {
+    "prompt": 1024,
+    "output": 512,
+    "message_latency_us": 20,
+    "tested_bandwidth_gb_s": [
+      0.5,
+      1,
+      2,
+      5,
+      10,
+      25,
+      100,
+      400
+    ],
+    "unified_tokens_s": 18243.407726062032,
+    "maximum_sampled_paf_tokens_s": 15639.159036353669,
+    "paf_tokens_s_infinite_bandwidth_limit": 15719.716920705565,
+    "crossover_in_tested_range": false,
+    "no_crossover_even_with_infinite_bandwidth": true
+  },
+  "counts": {
+    "hardware_rows": 32,
+    "batch_rows": 40,
+    "grouped_rows": 101
+  }
+}

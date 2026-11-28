@@ -335,7 +335,7 @@ def course_baseline(model: ProjectModel) -> list[dict]:
     return rows
 
 
-def run(output: Path) -> None:
+def run(output: Path, *, sensitivities: bool = False) -> None:
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="rapid-project1-") as scratch, \
             (output / "rapid_trace.log").open("w", encoding="utf-8") as log:
@@ -404,9 +404,15 @@ def run(output: Path) -> None:
         }
         (output / "model_checks.json").write_text(json.dumps(assumptions, indent=2) + "\n")
         print(json.dumps(assumptions, indent=2))
+        if sensitivities:
+            from sensitivity_studies import run_studies
+            run_studies(model, output)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("project1_results"))
-    run(parser.parse_args().output.resolve())
+    parser.add_argument("--sensitivities", action="store_true",
+                        help="Also run alternate-hardware and expert-launch sensitivity studies")
+    args = parser.parse_args()
+    run(args.output.resolve(), sensitivities=args.sensitivities)

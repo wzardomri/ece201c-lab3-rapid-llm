@@ -19,9 +19,9 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
 
-    print("1/3  Running the prescribed cases and system sweeps", flush=True)
+    print("1/3  Running the prescribed cases, system sweeps, and sensitivity studies", flush=True)
     subprocess.run(
-        [sys.executable, "project1_disaggregation.py", "--output", str(output)],
+        [sys.executable, "project1_disaggregation.py", "--output", str(output), "--sensitivities"],
         cwd=ROOT,
         check=True,
     )

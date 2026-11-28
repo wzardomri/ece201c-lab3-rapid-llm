@@ -34,7 +34,8 @@ INPUT_FILES = (
     "course_sweep.csv", "course_baseline.csv", "matched_batch.csv",
     "fabric_crossover.csv", "output_length_ablation.csv",
     "megascalelink_validation.csv", "koyeb_validation.csv",
-    "model_checks.json", "published_validation.json",
+    "model_checks.json", "published_validation.json", "grouped_kernel_check.csv",
+    "hardware_whatif.csv", "batch_whatif.csv", "sensitivity_checks.json",
 )
 
 
@@ -101,10 +102,12 @@ def chart(height=3.81, right=.97, left=.09):
 def save_chart(fig, folder, stem):
     fig.savefig(folder / f"{stem}.png", dpi=200)
     fig.savefig(folder / f"{stem}.svg", metadata={"Date": None})
+    if stem == "length":
+        fig.savefig(folder / "length-preview.png", dpi=125, transparent=False, facecolor="white")
     plt.close(fig)
 
 
-def render_figures(course, cross, longer, checks, folder):
+def render_figures(course, cross, longer, grouped, checks, folder):
     setup_plot_style()
     cases = [(1024, 32), (1024, 128), (32768, 32), (32768, 128)]
     x = list(range(len(cases)))
@@ -128,61 +131,70 @@ def render_figures(course, cross, longer, checks, folder):
     save_chart(fig, folder, "course")
     write_rows(folder / "course_plot_data.csv", plot_data)
 
-    # Slide 9: bars use explicitly sampled bandwidth categories.
-    cross = sorted(cross, key=lambda r: float(r["bandwidth_gb_s"]))
-    unified = float(checks["crossover_unified_tokens_s"])
-    fig, ax = chart(3.78, right=.98, left=.12)
-    x = list(range(len(cross)))
-    labels = [f"{float(r['bandwidth_gb_s']):g}" for r in cross]
-    values = [float(r["end_to_end_tokens_s"]) for r in cross]
-    ax.set_xlim(-.55, len(x) - .45)
-    ax.set_ylim(0, max(8700, max(values) * 1.1))
-    ax.set_xticks(x, labels)
-    ax.yaxis.set_major_locator(MultipleLocator(2000))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:,.0f}"))
-    ax.axhline(unified, color=NAVY, linewidth=1.9, linestyle="--", label="Unified")
-    ax.bar(x, values, color=[TEAL if b in ("5", "10") else "#81B3AC" for b in labels],
-           width=.57, label="P/A/F serial")
-    for bandwidth, label in [("5", "Below unified"), ("10", "Above unified")]:
-        j = labels.index(bandwidth)
-        ax.text(j + (-.15 if bandwidth == "5" else .15),
-                values[j] + (530 if bandwidth == "5" else 210), label,
-                ha="center", va="bottom", color=INK, fontsize=12.5)
-    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.02), frameon=False, ncols=2,
-              borderaxespad=0, fontsize=14, handlelength=1.8)
+    # Normalize each launch model to its own unified throughput.
+    grouped_cross = [row for row in grouped if row["study"] == "fabric_crossover"]
+    grouped_unified = float(unique(grouped_cross, layout="Unified")["end_to_end_tokens_s"])
+    stock_unified = float(checks["crossover_unified_tokens_s"])
+    bandwidths = sorted(float(row["bandwidth_gb_s"]) for row in cross)
+    x = list(range(len(bandwidths)))
+    fig, ax = chart(3.78, right=.96, left=.09)
+    ax.set(xlim=(-.22, len(x) - .78), ylim=(0, 1.28),
+           xticks=x, xticklabels=[f"{bw:g}" for bw in bandwidths])
+    ax.yaxis.set_major_locator(MultipleLocator(.25))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:g}×"))
+    ax.axhline(1, color=NAVY, linewidth=1.5, linestyle="--", label="Unified baseline")
+    crossover_data = [["launch_model", "bandwidth_gb_s", "paf_serial_tokens_s",
+                       "unified_tokens_s", "relative_to_unified"]]
+    variants = [
+        ("stock", cross, stock_unified, TEAL, "o", "Stock P/A/F"),
+        ("grouped", grouped_cross, grouped_unified, ORANGE, "s", "Grouped P/A/F"),
+    ]
+    for launch, rows, reference, color, marker, label in variants:
+        ratios = []
+        for bw in bandwidths:
+            row = unique(rows, layout="P/A/F", mode="serial", bandwidth_gb_s=bw)
+            speed = float(row["end_to_end_tokens_s"])
+            ratios.append(speed / reference)
+            crossover_data.append([launch, bw, speed, reference, speed / reference])
+        ax.plot(x, ratios, label=label, color=color, marker=marker, linewidth=2.3)
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.02), frameon=False, ncols=3,
+              borderaxespad=0, fontsize=13, handlelength=1.8)
     save_chart(fig, folder, "fabric")
-    write_rows(folder / "fabric_plot_data.csv", [["bandwidth_gb_s", "paf_serial_tokens_s", "unified_tokens_s"]] +
-               [[r["bandwidth_gb_s"], float(r["end_to_end_tokens_s"]), unified] for r in cross])
+    write_rows(folder / "fabric_plot_data.csv", crossover_data)
 
-    # Slide 10: equally spaced powers of four give the deck's log output axis.
+    grouped_lengths = [row for row in grouped if row["study"] == "output_length"]
     outs = [32, 128, 512, 2048]
     x = list(range(len(outs)))
-    fig, ax = chart(3.86, right=.985, left=.085)
-    ax.set_ylim(0, 2.4)
-    ax.set_xlim(-.14, 4.85)
+    fig, ax = chart(3.86, right=.98, left=.085)
+    ax.set(xlim=(-.12, 4.55), ylim=(0, 2.4), xticks=x,
+           xticklabels=[f"{o:,}" for o in outs])
     ax.yaxis.set_major_locator(MultipleLocator(.5))
     ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:g}×"))
-    ax.set_xticks(x, [f"{o:,}" for o in outs])
     ax.axhline(1, color=NAVY, linewidth=1.65, linestyle="--")
-    ax.annotate("Unified 1.00×", xy=(3.0, 1), xytext=(3.20, .78),
+    ax.annotate("Unified 1.00×", xy=(3, 1), xytext=(3.20, .77),
                 color=NAVY, va="center", fontsize=14,
                 arrowprops={"arrowstyle": "-", "color": NAVY, "lw": .8})
-    data = [["prompt", "output", "layout", "mode", "tokens_s", "relative_to_unified"]]
-    for layout, mode, label, color, marker, label_offset in [
-        ("P/D", "serial", "P/D", BLUE, "s", -.035),
-        ("P/A/F", "two_microbatches", "P/A/F two microbatches", ORANGE, "^", .15),
-        ("P/A/F", "serial", "P/A/F serial", TEAL, "o", 0),
+    length_data = [["launch_model", "output", "layout", "tokens_s",
+                    "unified_tokens_s", "relative_to_unified"]]
+    for launch, rows, color, marker, label, offset in [
+        ("stock", longer, TEAL, "o", "Stock P/A/F", 0),
+        ("grouped", grouped_lengths, ORANGE, "s", "Grouped P/A/F", .12),
     ]:
-        rel = [rate(longer, 32768, o, layout, mode) / rate(longer, 32768, o, "Unified") for o in outs]
-        ax.plot(x, rel, color=color, marker=marker, markersize=6.5, linewidth=2.2)
-        ax.annotate(f"{label} {rel[-1]:.2f}×", xy=(x[-1], rel[-1]),
-                    xytext=(3.20, rel[-1] + label_offset), color=color,
-                    va="center", fontsize=13, weight="bold",
+        ratios = []
+        for o in outs:
+            reference = rate(rows, 32768, o, "Unified")
+            for layout in ("P/A/F", "P/D"):
+                speed = rate(rows, 32768, o, layout)
+                length_data.append([launch, o, layout, speed, reference, speed / reference])
+                if layout == "P/A/F":
+                    ratios.append(speed / reference)
+        ax.plot(x, ratios, color=color, marker=marker, markersize=6.5, linewidth=2.2)
+        ax.annotate(f"{label} {ratios[-1]:.2f}×", xy=(x[-1], ratios[-1]),
+                    xytext=(3.20, ratios[-1] + offset), color=color, va="center",
+                    fontsize=13, weight="bold",
                     arrowprops={"arrowstyle": "-", "color": color, "lw": .8})
-        for o, v in zip(outs, rel):
-            data.append([32768, o, layout, mode, rate(longer, 32768, o, layout, mode), v])
     save_chart(fig, folder, "length")
-    write_rows(folder / "length_plot_data.csv", data)
+    write_rows(folder / "length_plot_data.csv", length_data)
 
 
 def render(results_dir, output_dir):
@@ -196,10 +208,13 @@ def render(results_dir, output_dir):
     matched = read_csv(results_dir / "matched_batch.csv")
     cross = read_csv(results_dir / "fabric_crossover.csv")
     longer = read_csv(results_dir / "output_length_ablation.csv")
+    grouped = read_csv(results_dir / "grouped_kernel_check.csv")
+    hardware = read_csv(results_dir / "hardware_whatif.csv")
     link = read_csv(results_dir / "megascalelink_validation.csv")
     compute = read_csv(results_dir / "koyeb_validation.csv")
     checks = json.loads((results_dir / "model_checks.json").read_text())
     validation = json.loads((results_dir / "published_validation.json").read_text())
+    sensitivity = json.loads((results_dir / "sensitivity_checks.json").read_text())
 
     # Slide 3: allocations are the experiment design, weights come from outputs.
     full, attention, ffn = [checks[k] / 1e9 for k in
@@ -263,6 +278,31 @@ def render(results_dir, output_dir):
     fit_gib = (resident_bytes + checks["runtime_reserve_bytes"]) / GIB
     next_gib = (resident_bytes + bytes_per_request + checks["runtime_reserve_bytes"]) / GIB
     longest = rate(longer, 32768, 2048, "P/A/F")
+    g_cross = [r for r in grouped if r["study"] == "fabric_crossover"]
+    grouped_reference = float(unique(g_cross, layout="Unified")["end_to_end_tokens_s"])
+    grouped_top = max(float(r["end_to_end_tokens_s"]) for r in g_cross if r["layout"] == "P/A/F")
+    g_lengths = [r for r in grouped if r["study"] == "output_length"]
+    g_longest = rate(g_lengths, 32768, 2048, "P/A/F")
+    g_groups = defaultdict(list)
+    for row in grouped:
+        if row["study"] == "sweep":
+            key = tuple(row[k] for k in ("prompt", "output", "bandwidth_gb_s", "message_latency_us"))
+            g_groups[key].append(row)
+    grouped_wins = sum(all(float(unique(rows, layout="Unified")["end_to_end_tokens_s"]) >=
+                            float(r["end_to_end_tokens_s"]) - 1e-9 for r in rows) for rows in g_groups.values())
+    assert g_groups.keys() == groups.keys()
+    ideal = {
+        scenario: float(unique(hardware, output=128, a_gpu=a, f_gpu=f, f_hbm_scale=hbm,
+                               f_kernels=kernels)["ideal_ms_per_token"])
+        for scenario, a, f, kernels, hbm in [
+            ("stock_a100_pair", "A100", "A100", "per-expert", 1),
+            ("stock_a_on_h100", "H100", "A100", "per-expert", 1),
+            ("stock_f_on_h100", "A100", "H100", "per-expert", 1),
+            ("grouped_a100_pair", "A100", "A100", "grouped", 1),
+            ("stock_a100_pair_4x_ffn_hbm", "A100", "A100", "per-expert", 4),
+            ("grouped_a100_pair_4x_ffn_hbm", "A100", "A100", "grouped", 4),
+        ]
+    }
     claims = {
         "settings": {"layers": LAYERS, "hidden_size": HIDDEN, "value_bytes": VALUE_BYTES,
                      "fast_link_gb_s": FAST_BW, "fast_link_startup_us": FAST_ALPHA},
@@ -276,8 +316,13 @@ def render(results_dir, output_dir):
                     "compute_cases": len(compute), "compute_mape_pct": compute_mape,
                     "compute_max_error_pct": max(abs(float(r["signed_error_pct"])) for r in compute)},
         "slide07": {"one_shot_prefill_peak_GiB": int(baseline[0]["prefill_peak_bytes"]) / GIB,
-                    "prefill_fits": baseline[0]["prefill_fits"].lower() == "true"},
-        "slide08": {"unified_wins": unified_wins, "cases": len(groups),
+                    "prefill_fits": baseline[0]["prefill_fits"].lower() == "true",
+                    "hardware_ideal_ms_per_token_at_128_outputs": ideal,
+                    "grouped_attention_bound_batch_at_256_outputs": {
+                        gpu: sensitivity["batch_transitions"][f"{gpu} grouped"]["adjacent_transition"]["upper_batch"]
+                        for gpu in ("A100", "H100")
+                    }},
+        "slide08": {"unified_wins": unified_wins, "grouped_unified_wins": grouped_wins, "cases": len(groups),
                     "pd_32K_decode_tokens_s": float(selected(course, 32768, 128, "P/D")["decode_tokens_s"]),
                     "paf_32K_decode_tokens_s": float(fit["decode_tokens_s"]),
                     "matched_batch": checks["matched_batch"],
@@ -285,16 +330,21 @@ def render(results_dir, output_dir):
                     "matched_paf_ms": float(selected(matched, 32768, 128, "P/A/F")["tpot_ms"])},
         "slide09": {"break_even_gb_s": checks["serial_paf_break_even_gb_s"],
                     "break_even_tokens_s": checks["crossover_unified_tokens_s"],
+                    "grouped_paf_max_tested_tokens_s": grouped_top,
+                    "grouped_unified_tokens_s": grouped_reference,
                     "serial_ms_1K_128": float(selected(course, 1024, 128, "P/A/F")["tpot_ms"]),
                     "ideal_ms_1K_128": float(selected(course, 1024, 128, "P/A/F", "ideal")["tpot_ms"]),
                     "two_microbatches_ms_1K_128": float(selected(course, 1024, 128, "P/A/F", "two_microbatches")["tpot_ms"])},
         "slide10": {"output": 2048, "paf_serial_tokens_s": longest,
                     "serial_relative_to_unified": longest / rate(longer, 32768, 2048, "Unified"),
                     "serial_relative_to_pd": longest / rate(longer, 32768, 2048, "P/D"),
+                    "grouped_paf_tokens_s": g_longest,
+                    "grouped_relative_to_unified": g_longest / rate(g_lengths, 32768, 2048, "Unified"),
+                    "grouped_relative_to_pd": g_longest / rate(g_lengths, 32768, 2048, "P/D"),
                     "two_microbatches_relative_to_unified": rate(longer, 32768, 2048, "P/A/F", "two_microbatches") / rate(longer, 32768, 2048, "Unified")},
     }
     (output_dir / "slide_claims.json").write_text(json.dumps(claims, indent=2, ensure_ascii=False) + "\n")
-    render_figures(course, cross, longer, checks, output_dir)
+    render_figures(course, cross, longer, grouped, checks, output_dir)
     manifest = {
         "schema": "ece201c-project1-render.v1",
         "inputs": {name: hashlib.sha256((results_dir / name).read_bytes()).hexdigest() for name in INPUT_FILES},

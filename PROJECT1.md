@@ -40,6 +40,20 @@ The capacities are memory-only bounds with each side's static weights and modele
 - **Timing.** Per-layer serial time is `tA + tF + 2 * tc`; the ideal steady-state bound is `max(tA, tF, tc)`. Stock RAPID's endpoint integration averages over decode steps. In the two-microbatch sensitivity check, the pair shares the resident memory budget and the modeled step cadence adds two service intervals. First-token time includes prefill of the full batch, the prompt transfer, and the first serial decode step. The model excludes queueing.
 - **Throughput.** A unified GPU does prefill and decode in sequence. The split layouts pipeline batches and are limited by the slowest of prefill, prompt transfer and decode. Stock RAPID pads routed work across experts, which can overstate FFN work at small batches. Throughput estimates depend on this timing model, the GPU allocation, and the scheduling assumptions.
 
+## Hardware and launch sensitivities
+
+The hardware sweep re-prices the attention and FFN roles independently using the
+course A100 and H100 configurations. The 2× and 4× HBM cases scale only FFN-side
+bandwidth in memory. All cases keep the prescribed A/F link and model dimensions.
+
+We also tested a grouped-launch assumption for the two expert GEMMs. Pricing
+two groups instead of two launches per expert removes `2 × (128 − 1) × 9 µs`
+per MoE layer on A100 in prefill and decode. The approximation holds routing,
+GEMM work, memory traffic and capacity fixed. Both the unified and split layouts
+receive the same launch assumption, and throughput ratios use their own unified
+baseline. The hardware and batch sensitivities build on
+[Alex's studies](https://github.com/alexjzhang/Rapid-LLM/commit/ae9809efea19c366fe1c7cf1f0fff085ca0168b7).
+
 ## Results files
 
 | File | Contents |
@@ -49,6 +63,8 @@ The capacities are memory-only bounds with each side's static weights and modele
 | `matched_batch.csv` | Same scenarios with the same batch per decode lane across all layouts. |
 | `fabric_ablation.csv`, `fabric_crossover.csv`, `output_length_ablation.csv` | Link and workload sensitivities. |
 | `model_checks.json` | Capacity settings, additional zero-transfer checks and the modeled bandwidth crossover. |
+| `hardware_whatif.csv`, `batch_whatif.csv` | Hardware placement, hypothetical FFN HBM and the FFN-to-attention bottleneck transition. |
+| `grouped_kernel_check.csv`, `sensitivity_checks.json` | Grouped-launch layout sweeps, checks on launch deductions, batch transition and bandwidth limits. |
 | `koyeb_validation.csv`, `megascalelink_validation.csv`, `published_validation.json` | Single-A100 [Llama-3.1-8B serving](https://www.koyeb.com/docs/hardware/gpu-benchmarks#llama-31-8b-instruct) and [MegaScale-Infer link latency](https://arxiv.org/pdf/2504.02263v4#page=14). Koyeb rates use output tokens divided by wall-clock seconds. The link fit uses two endpoints and eleven held-out points. |
 
 The two published datasets check separate parts of the model. The eight-GPU results are simulated. The instructor's [project directions](https://github.com/gkarfakis19/Rapid-LLM/blob/ce9bfe7dacbc9cfda8a8338afc9d994b16d40c9c/PROJECTS.md#project-1-attentionffn-disaggregation-afd) and [course implementation notes](https://github.com/gkarfakis19/Rapid-LLM/blob/ce9bfe7dacbc9cfda8a8338afc9d994b16d40c9c/COURSE_README.md#project-1-attentionffn-disaggregation-qwen3-30b-a3b) describe the prescribed evaluation. Background reading includes [DistServe](https://arxiv.org/abs/2401.09670) and [MegaScale-Infer](https://arxiv.org/abs/2504.02263).

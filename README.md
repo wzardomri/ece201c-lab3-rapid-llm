@@ -4,7 +4,8 @@ Omri Steinberg-Tatman and Alex Zhang
 
 We use RAPID-LLM to estimate the cost of placing attention and feed-forward (FFN) on
 separate GPUs during decode. We run the two prescribed A100/Qwen3 cases, then compare
-three eight-GPU layouts and vary the link speed and output length.
+three eight-GPU layouts and vary link speed, output length, hardware placement, batch
+size, and the cost of expert launches.
 
 The report uses this fork’s [`course` branch](https://github.com/wzardomri/ece201c-lab3-rapid-llm/tree/course),
 based on the instructor’s [course commit `ce9bfe7`](https://github.com/gkarfakis19/Rapid-LLM/tree/ce9bfe7dacbc9cfda8a8338afc9d994b16d40c9c).
@@ -16,15 +17,24 @@ tokens, a 100 GB/s link, and 5 µs startup.
 | Experiment | Result |
 | --- | --- |
 | Fixed batch of 32 | The split takes 153.14 and 153.25 ms per token in serial for 128 and 256 output tokens. The ideal overlap bound is 142.91 ms per token in both cases. |
-| Eight-GPU sweep | Unified serving leads all 16 cases. At a 32K prompt and 128 outputs, the three-way split raises decode capacity from 262 to 390 tokens/s versus P/D, while prefill caps both at 40 tokens/s end to end. |
-| Bandwidth and output length | Serial P/A/F breaks even near 7.42 GB/s for a 1K prompt with 512 outputs and 20 µs startup. At a 32K prompt and 2,048 outputs with a 400 GB/s link and 1 µs startup, it reaches 1.90× unified throughput. |
+| Eight-GPU sweep | Unified leads all 16 cases under both launch assumptions. In stock RAPID, at a 32K prompt and 128 outputs, the three-way split raises decode capacity from 262 to 390 tokens/s versus P/D. Prefill caps both at 40 tokens/s end to end. |
+| Bandwidth | Stock RAPID crosses near 7.42 GB/s for a 1K prompt, 512 outputs and 20 µs startup. With grouped launches, serial P/A/F stays below its unified baseline over the tested 0.5–400 GB/s range. |
+| Long responses | At a 32K prompt, 2,048 outputs, 400 GB/s and 1 µs, serial P/A/F reaches 1.90× stock unified. The grouped case reaches 1.17× grouped unified and ties grouped P/D. |
+| GPU placement | At batch 32 and 128 outputs, the ideal split estimate is 142.91 ms/token on two A100s, 142.79 with H100 for attention, and 131.81 with H100 for FFN. Grouped launches on two A100s lower it to 33.18. |
 
-![Simulated end-to-end throughput relative to unified serving by output length, at a 32K prompt and 400 GB/s link](docs/throughput-by-output.png)
+![Simulated throughput relative to unified serving within each launch model, by output length at a 32K prompt and 400 GB/s link](docs/throughput-by-output.png)
 
-The horizontal axis shows generated tokens per request. The eight-GPU results are
-simulation estimates. The figure comes from
-[`results/output_length_ablation.csv`](results/output_length_ablation.csv) and is
-regenerated as `presentation/length.png`.
+Every curve is normalized to unified serving under the same launch assumption.
+The grouped-launch estimate removes 254 excess expert GEMM launches per MoE layer in
+prefill and decode (2.286 ms per layer on A100). It keeps the GEMM work and memory
+traffic fixed, including RAPID's routing padding. All results are analytical simulation
+estimates. The sensitivity studies build on [Alex's hardware and grouped-launch analysis](https://github.com/alexjzhang/Rapid-LLM/commit/ae9809efea19c366fe1c7cf1f0fff085ca0168b7).
+
+At the fixed 2K prompt and 256 outputs, the grouped batch sweep brackets the switch
+from FFN-limited to attention-limited at batch 179 on the A100 pair and 160 on the
+H100 pair. The sweep and the HBM scaling cases are in
+[`results/batch_whatif.csv`](results/batch_whatif.csv) and
+[`results/hardware_whatif.csv`](results/hardware_whatif.csv).
 
 ## Reproduce the presentation
 
@@ -41,9 +51,8 @@ python reproduce.py
 
 The simulator runs on CPU. Its A100 and Qwen3 configurations are included, along with
 the numerical inputs for the published benchmark checks. The run uses the course
-analytical backend and requires no model weights, datasets, or GPU. Full runs on
-one laptop took about 7–15 minutes after setup. The script prints each stage as it
-starts. Use
+analytical backend and requires no model weights, datasets, or GPU. The stock and sensitivity simulations share timing caches. The script prints each
+stage as it starts. Use
 `python reproduce.py --output /path/to/results` to choose another output directory.
 
 If you already cloned this fork, switch to `course` and run `git pull --ff-only`
@@ -61,10 +70,10 @@ the hashes of the inputs and generated presentation files.
 | 4 · Timing and memory | `presentation/slide_claims.json` gives the memory-fit example. See `model_checks.json` and `course_sweep.csv` for its inputs. |
 | 5 · Prompt and decode transfers | `presentation/slide05_transfers.csv` and `presentation/slide_claims.json` |
 | 6 · Published timing checks | `presentation/slide06_link_validation.csv`, `koyeb_validation.csv` and `published_validation.json` |
-| 7 · Fixed-batch evaluation | `presentation/slide07_course_baseline.csv` and `course_baseline.csv` |
-| 8 · Eight-GPU comparison | `presentation/slide08_system_sweep.csv`, `course_sweep.csv` and `matched_batch.csv` |
-| 9 · Bandwidth crossover | `presentation/fabric.png`, `fabric_crossover.csv`, `fabric_ablation.csv`, `model_checks.json` |
-| 10 · Output length | `presentation/length.png` and `output_length_ablation.csv` |
+| 7 · Fixed-batch evaluation | `presentation/slide07_course_baseline.csv`, `course_baseline.csv`, `hardware_whatif.csv` and `batch_whatif.csv` |
+| 8 · Eight-GPU comparison | `presentation/slide08_system_sweep.csv`, `course_sweep.csv`, `matched_batch.csv` and `grouped_kernel_check.csv` |
+| 9 · Bandwidth crossover | `presentation/fabric.png`, `fabric_crossover.csv`, `fabric_ablation.csv`, `grouped_kernel_check.csv` and `sensitivity_checks.json` |
+| 10 · Output length | `presentation/length.png`, `output_length_ablation.csv` and `grouped_kernel_check.csv` |
 
 The checked-in `results/` directory contains the raw results used in the report.
 See [the project notes](PROJECT1.md) for timing and memory assumptions, the prescribed
